@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, FormEvent } from "react";
 import { auth, db } from "../firebase";
 import {
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signOut,
+  User,
 } from "firebase/auth";
 import {
   collection,
@@ -16,8 +17,10 @@ import {
   orderBy,
   limit,
   onSnapshot,
+  DocumentData,
 } from "firebase/firestore";
 
+// Cursos disponíveis
 const courses = [
   {
     id: "ads",
@@ -36,10 +39,26 @@ const courses = [
   },
 ];
 
-function Chat({ roomId, onLeave }) {
-  const [msgs, setMsgs] = useState([]);
+// Tipagem das mensagens
+interface Message {
+  id: string;
+  uid: string;
+  email: string;
+  text: string;
+  createdAt: any;
+}
+
+// Tipagem do componente Chat
+interface ChatProps {
+  roomId: string;
+  onLeave: () => void;
+}
+
+// Componente Chat
+function Chat({ roomId, onLeave }: ChatProps) {
+  const [msgs, setMsgs] = useState<Message[]>([]);
   const [text, setText] = useState("");
-  const listRef = useRef(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const q = query(
@@ -47,11 +66,13 @@ function Chat({ roomId, onLeave }) {
       orderBy("createdAt", "asc"),
       limit(200)
     );
+
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setMsgs(data);
+      const data = snap.docs.map((d) => ({ id: d.id, ...(d.data() as DocumentData) }));
+      setMsgs(data as Message[]);
       setTimeout(() => listRef.current?.scrollTo(0, listRef.current.scrollHeight), 0);
     });
+
     return () => unsub();
   }, [roomId]);
 
@@ -59,12 +80,15 @@ function Chat({ roomId, onLeave }) {
     const t = text.trim();
     if (!t) return;
     const user = auth.currentUser;
+    if (!user) return;
+
     await addDoc(collection(db, "rooms", roomId, "messages"), {
       uid: user.uid,
       email: user.email,
       text: t,
       createdAt: serverTimestamp(),
     });
+
     setText("");
   };
 
@@ -101,24 +125,29 @@ function Chat({ roomId, onLeave }) {
   );
 }
 
+// Página principal
 export default function Page() {
-  const [user, setUser] = useState(null);
-  const [mode, setMode] = useState("signin");
+  const [user, setUser] = useState<User | null>(null);
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
-  const [room, setRoom] = useState(null);
+  const [room, setRoom] = useState<string | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => setUser(u));
     return () => unsub();
   }, []);
 
-  const submitAuth = async (e) => {
+  const submitAuth = async (e: FormEvent) => {
     e.preventDefault();
-    if (mode === "signin") {
-      await signInWithEmailAndPassword(auth, email, pass);
-    } else {
-      await createUserWithEmailAndPassword(auth, email, pass);
+    try {
+      if (mode === "signin") {
+        await signInWithEmailAndPassword(auth, email, pass);
+      } else {
+        await createUserWithEmailAndPassword(auth, email, pass);
+      }
+    } catch (err) {
+      console.error(err);
     }
   };
 
@@ -127,10 +156,31 @@ export default function Page() {
       <div className="min-h-screen flex items-center justify-center bg-gray-50 p-6">
         <form onSubmit={submitAuth} className="w-full max-w-sm bg-white p-6 rounded-xl border">
           <h1 className="text-2xl font-bold mb-4">Acesse sua conta</h1>
-          <input type="email" className="w-full border rounded px-3 py-2 mb-2" placeholder="Seu e-mail" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <input type="password" className="w-full border rounded px-3 py-2 mb-4" placeholder="Senha (mín. 6)" value={pass} onChange={(e) => setPass(e.target.value)} required minLength={6} />
-          <button type="submit" className="w-full py-2 border rounded mb-2">{mode === "signin" ? "Entrar" : "Criar conta"}</button>
-          <button type="button" className="w-full py-2 border rounded" onClick={() => setMode(mode === "signin" ? "signup" : "signin")}>
+          <input
+            type="email"
+            className="w-full border rounded px-3 py-2 mb-2"
+            placeholder="Seu e-mail"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+          <input
+            type="password"
+            className="w-full border rounded px-3 py-2 mb-4"
+            placeholder="Senha (mín. 6)"
+            value={pass}
+            onChange={(e) => setPass(e.target.value)}
+            required
+            minLength={6}
+          />
+          <button type="submit" className="w-full py-2 border rounded mb-2">
+            {mode === "signin" ? "Entrar" : "Criar conta"}
+          </button>
+          <button
+            type="button"
+            className="w-full py-2 border rounded"
+            onClick={() => setMode(mode === "signin" ? "signup" : "signin")}
+          >
             {mode === "signin" ? "Quero me cadastrar" : "Já tenho conta"}
           </button>
         </form>
